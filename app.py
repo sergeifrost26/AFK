@@ -54,6 +54,27 @@ def send_ctrl_v():
     k(0x11, 0, 0, 0); k(0x56, 0, 0, 0); k(0x56, 0, 2, 0); k(0x11, 0, 2, 0)
 
 
+def foreground_other_pid():
+    """Активное окно, если оно не принадлежит этой программе (иначе 0)."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    h = u.GetForegroundWindow()
+    if not h:
+        return 0
+    pid = wintypes.DWORD()
+    u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+    return 0 if pid.value == os.getpid() else h
+
+
+def activate(hwnd):
+    import ctypes
+    u = ctypes.windll.user32
+    if u.IsIconic(hwnd):
+        u.ShowWindow(hwnd, 9)
+    u.SetForegroundWindow(hwnd)
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -83,6 +104,8 @@ class App(tk.Tk):
         self.info = tk.Label(self, text="Откройте таблицу и кликайте по ячейкам.", anchor="w",
                              justify="left", wraplength=720, bg="#eef", padx=8, pady=6)
         self.info.pack(fill="x", padx=8, pady=8)
+        self.prev = 0
+        self.track()
         self.apply_mode()
         try:
             p = json.load(open(CFG, encoding="utf-8")).get("path", "")
@@ -90,6 +113,24 @@ class App(tk.Tk):
                 self.load(p)
         except Exception:
             pass
+
+    def track(self):
+        """Запоминаем последнее чужое активное окно (куда надо вставлять)."""
+        if sys.platform == "win32":
+            h = foreground_other_pid()
+            if h:
+                self.prev = h
+        self.after(100, self.track)
+
+    def paste_now(self):
+        if sys.platform != "win32":
+            return
+        import ctypes
+        if self.prev and ctypes.windll.user32.GetForegroundWindow() != self.prev:
+            activate(self.prev)
+            self.after(150, send_ctrl_v)
+        else:
+            self.after(30, send_ctrl_v)
 
     def apply_mode(self):
         self.attributes("-topmost", self.v_top.get() or self.v_auto.get())
@@ -136,7 +177,7 @@ class App(tk.Tk):
         self.clipboard_clear(); self.clipboard_append(text); self.update()
         self.info.config(text="Скопировано: " + (text if text else "(пусто)"))
         if self.v_auto.get():
-            self.after(80, send_ctrl_v)
+            self.paste_now()
         return "break"
 
 
