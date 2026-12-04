@@ -21,7 +21,25 @@ def fmt(v):
     return str(v)
 
 
-def read_table(path):
+def read_txt(path, paragraphs):
+    raw = open(path, "rb").read()
+    for enc in ("utf-8-sig", "cp1251"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if paragraphs:
+        items = [p.strip() for p in text.split("\n\n") if p.strip()]
+    else:
+        items = [ln.strip() for ln in text.split("\n") if ln.strip()]
+    return [["Текст"]] + [[i] for i in items]
+
+
+def read_table(path, paragraphs=False):
+    if path.lower().endswith(".txt"):
+        return read_txt(path, paragraphs)
     if path.lower().endswith(".csv"):
         with open(path, encoding="utf-8-sig", newline="") as f:
             sample = f.read(4096); f.seek(0)
@@ -82,15 +100,18 @@ class App(tk.Tk):
         self.geometry("760x480")
         self.v_auto = tk.BooleanVar(value=False)
         self.v_top = tk.BooleanVar(value=True)
+        self.v_para = tk.BooleanVar(value=False)
         self.path = ""
 
         bar = ttk.Frame(self); bar.pack(fill="x", padx=8, pady=6)
-        ttk.Button(bar, text="Открыть таблицу…", command=self.pick).pack(side="left")
+        ttk.Button(bar, text="Открыть файл…", command=self.pick).pack(side="left")
         ttk.Button(bar, text="Обновить", command=lambda: self.load(self.path)).pack(side="left", padx=6)
         ttk.Checkbutton(bar, text="Автовставка (Ctrl+V в активное окно)", variable=self.v_auto,
                         command=self.apply_mode).pack(side="left", padx=10)
         ttk.Checkbutton(bar, text="Поверх всех окон", variable=self.v_top,
                         command=self.apply_mode).pack(side="left")
+        ttk.Checkbutton(bar, text="TXT: абзацы (разделены пустой строкой)", variable=self.v_para,
+                        command=lambda: self.load(self.path)).pack(side="left", padx=10)
 
         fr = ttk.Frame(self); fr.pack(fill="both", expand=True, padx=8)
         self.tree = ttk.Treeview(fr, show="headings", selectmode="none")
@@ -101,7 +122,7 @@ class App(tk.Tk):
         xs.grid(row=1, column=0, sticky="ew"); fr.rowconfigure(0, weight=1); fr.columnconfigure(0, weight=1)
         self.tree.bind("<Button-1>", self.on_click)
 
-        self.info = tk.Label(self, text="Откройте таблицу и кликайте по ячейкам.", anchor="w",
+        self.info = tk.Label(self, text="Откройте таблицу или txt-файл и кликайте по ячейкам/строкам.", anchor="w",
                              justify="left", wraplength=720, bg="#eef", padx=8, pady=6)
         self.info.pack(fill="x", padx=8, pady=8)
         self.prev = 0
@@ -137,7 +158,7 @@ class App(tk.Tk):
         win_noactivate(self, self.v_auto.get())
 
     def pick(self):
-        p = filedialog.askopenfilename(filetypes=[("Таблицы", "*.xlsx *.xlsm *.csv"), ("Все", "*.*")])
+        p = filedialog.askopenfilename(filetypes=[("Таблицы и текст", "*.xlsx *.xlsm *.csv *.txt"), ("Все", "*.*")])
         if p:
             self.load(p)
 
@@ -145,7 +166,7 @@ class App(tk.Tk):
         if not path:
             return
         try:
-            rows = read_table(path)
+            rows = read_table(path, self.v_para.get())
         except Exception as e:
             return messagebox.showerror("Ошибка", f"Не удалось открыть файл:\n{e}")
         self.path = path
@@ -157,7 +178,8 @@ class App(tk.Tk):
         self.tree.delete(*self.tree.get_children())
         self.tree.configure(columns=ids)
         for i, cid in enumerate(ids):
-            w = min(max([len(head[i])] + [len(r[i]) for r in body[:200]]) * 8 + 16, 360)
+            w = min(max([len(head[i])] + [len(r[i].split("\n")[0]) for r in body[:200]]) * 8 + 16,
+                    900 if n == 1 else 360)
             self.tree.heading(cid, text=head[i]); self.tree.column(cid, width=max(w, 60), stretch=False)
         for r in body:
             self.tree.insert("", "end", values=[c.replace("\n", " ") for c in r])
